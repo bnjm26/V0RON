@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ВОРОН — Mobile Prototype</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090d10;color:#e8ecee;font-family:Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:linear-gradient(#111a20bb,#070a0dcc),radial-gradient(ellipse at center,#48545a,#080b0e)}
+#start h1{font-size:clamp(48px,13vw,100px);letter-spacing:.18em;margin:0 0 8px;font-weight:900;text-shadow:0 4px 25px #000}
+#start p{color:#b9c2c5;max-width:300px;line-height:1.5;margin:8px 20px 24px}
+button{border:1px solid #d9e0e2;background:#dce2e4;color:#101518;padding:14px 26px;font-size:15px;font-weight:800;letter-spacing:.12em}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+#mission{position:absolute;top:env(safe-area-inset-top,12px);left:14px;font-size:11px;letter-spacing:.12em;color:#d9e0e2;text-shadow:0 2px 5px #000}
+#hint{position:absolute;left:50%;bottom:25%;transform:translateX(-50%);font-size:12px;color:#fff;background:#101719bb;padding:8px 12px;white-space:nowrap}
+#cross{position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid #dce5e8;border-radius:50%;transform:translate(-50%,-50%);opacity:.8}
+#joy{position:absolute;left:22px;bottom:28px;width:124px;height:124px;border:1px solid #d9e2e466;border-radius:50%;background:#0c121766;pointer-events:auto}
+#stick{position:absolute;left:39px;top:39px;width:46px;height:46px;border-radius:50%;background:#dce5e866;border:1px solid #fff8}
+#actions{position:absolute;right:18px;bottom:30px;display:flex;gap:12px;align-items:end;pointer-events:auto}
+.ctrl{width:64px;height:64px;border-radius:50%;border:1px solid #e4ecec99;background:#10171999;color:white;font-size:10px;font-weight:bold;letter-spacing:.06em;display:flex;align-items:center;justify-content:center;user-select:none}
+#lookzone{position:absolute;right:0;top:0;width:58%;height:70%;pointer-events:auto}
+#vignette{position:absolute;inset:0;box-shadow:inset 0 0 90px 22px #0009;pointer-events:none}
+#status{position:absolute;right:14px;top:14px;font-size:10px;color:#d6dcde;text-align:right;text-shadow:0 2px 4px #000}
+@media(orientation:portrait){#rotate{display:flex}}
+#rotate{display:none;position:fixed;inset:0;z-index:8;background:#080d11;color:white;align-items:center;justify-content:center;text-align:center;padding:35px;font-size:18px}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="start"><h1>ВОРОН</h1><p>СЕРАЯ ЗИМА<br>Первое дело. Город ещё не проснулся.</p><button id="begin">НАЧАТЬ</button><small style="margin-top:18px;color:#879398">МОБИЛЬНЫЙ ПРОТОТИП</small></div>
+<div id="hud">
+ <div id="mission">ДЕЛО №001<br>ДОБЕРИТЕСЬ ДО ОТДЕЛА</div><div id="status">17:00 — ДО СУМЕРЕК<br>ПОИСК: 0/1</div>
+ <div id="cross"></div><div id="hint">Осмотритесь вокруг</div>
+ <div id="lookzone"></div><div id="joy"><div id="stick"></div></div>
+ <div id="actions"><div class="ctrl" id="run">БЕГ</div><div class="ctrl" id="use">ОСМОТР</div></div><div id="vignette"></div>
+</div>
+<div id="rotate">Поверни телефон горизонтально, чтобы начать игру.</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(()=>{
+const root=document.getElementById('game'), start=document.getElementById('start'), hud=document.getElementById('hud');
+let scene,camera,renderer,started=false,yaw=0,pitch=0,move={x:0,y:0},running=false,near=false,found=false;
+function makeWorld(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x89949a);scene.fog=new THREE.FogExp2(0x89949a,.035);
+ camera=new THREE.PerspectiveCamera(78,innerWidth/innerHeight,.08,180);camera.position.set(0,1.7,7);
+ renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;root.appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0xcbd8e0,0x252b2d,1.7));
+ const sun=new THREE.DirectionalLight(0xe2e8e8,1.4);sun.position.set(-5,12,7);sun.castShadow=true;scene.add(sun);
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x7e898d,roughness:1}));ground.rotation.x=-Math.PI/2;ground.position.y=-.04;ground.receiveShadow=true;scene.add(ground);
+ // snowy road and sidewalks
+ const road=new THREE.Mesh(new THREE.PlaneGeometry(12,100),new THREE.MeshStandardMaterial({color:0x454e52,roughness:1}));road.rotation.x=-Math.PI/2;road.position.set(0,.005,-35);scene.add(road);
+ for(let side of [-1,1]){
+  const walk=new THREE.Mesh(new THREE.BoxGeometry(5,.18,100),new THREE.MeshStandardMaterial({color:0xaeb8bb,roughness:1}));walk.position.set(side*8,.08,-35);scene.add(walk);
+  for(let i=0;i<9;i++){
+   let h=5+Math.random()*7,w=5+Math.random()*3,d=7+Math.random()*5,z=-i*11-4;
+   const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:side<0?0x555e61:0x687276,roughness:.95}));b.position.set(side*(11+w/2),h/2,z);b.castShadow=true;scene.add(b);
+   for(let yy=1.8;yy<h-.8;yy+=1.8)for(let xx=-w/2+.8;xx<w/2;xx+=1.7){
+    const win=new THREE.Mesh(new THREE.PlaneGeometry(.8,.95),new THREE.MeshStandardMaterial({color:Math.random()>.8?0x9a9b80:0x202a30,emissive:Math.random()>.8?0x292516:0x000000}));win.position.set(side*(11+w/2)+(-side*.012),yy,z+xx);win.rotation.y=side<0?Math.PI/2:-Math.PI/2;scene.add(win);
+   }
+  }
+ }
+ // street lamps
+ for(let z=0;z>-75;z-=17)for(let s of [-1,1]){
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.055,.08,5,8),new THREE.MeshStandardMaterial({color:0x30383b}));pole.position.set(s*6,2.5,z);scene.add(pole);
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.18,8,8),new THREE.MeshBasicMaterial({color:0xd8d1a2}));bulb.position.set(s*6,5,z);scene.add(bulb);
+ }
+ // distant figure in yellow raincoat, visible down the street
+ const coat=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.9,5,8),new THREE.MeshStandardMaterial({color:0xb5a126,roughness:.9}));coat.position.set(1,1.15,-29);coat.name='suspect';scene.add(coat);
+ const hood=new THREE.Mesh(new THREE.SphereGeometry(.32,12,10),new THREE.MeshStandardMaterial({color:0x9f8c1d}));hood.position.set(1,1.95,-29);scene.add(hood);
+ // snow particles
+ const pts=[];for(let i=0;i<900;i++)pts.push((Math.random()-.5)*45,Math.random()*18-1,-Math.random()*90);
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));const snow=new THREE.Points(geo,new THREE.PointsMaterial({color:0xe4eaec,size:.055,transparent:true,opacity:.75}));scene.add(snow);scene.userData.snow=snow;
+}
+function resize(){if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+addEventListener('resize',resize);
+function animate(){requestAnimationFrame(animate);if(!started||!renderer)return;
+ const speed=running?.105:.055;const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ camera.position.addScaledVector(forward,-move.y*speed);camera.position.addScaledVector(right,move.x*speed);
+ camera.position.x=Math.max(-4,Math.min(4,camera.position.x));camera.position.z=Math.min(9,Math.max(-78,camera.position.z));
+ camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+ const p=scene.userData.snow.geometry.attributes.position;for(let i=1;i<p.count;i++){let y=p.getY(i)-.035;if(y<-.5)y=17;p.setY(i,y)}p.needsUpdate=true;
+ const suspect=scene.getObjectByName('suspect');near=camera.position.distanceTo(suspect.position)<4;
+ document.getElementById('hint').textContent=found?'Улика найдена. Продолжайте путь к отделу':near?'Нажмите «ОСМОТР», чтобы осмотреть фигуру':'Осмотритесь вокруг';
+ renderer.render(scene,camera);
+}
+document.getElementById('begin').onclick=()=>{if(innerHeight>innerWidth){document.getElementById('rotate').style.display='flex';return}start.style.display='none';hud.style.display='block';started=true;if(!renderer)makeWorld();animate()};
+addEventListener('orientationchange',()=>{if(started)setTimeout(resize,250)});
+const joy=document.getElementById('joy'),stick=document.getElementById('stick');let joyId=null;
+joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);joyMove(e)});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyMove(e)});
+function joyMove(e){const r=joy.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),k=Math.min(1,48/Math.max(1,len));move.x=dx*k/48;move.y=-dy*k/48;stick.style.transform=`translate(${dx*k}px,${dy*k}px)`}
+function joyEnd(){joyId=null;move={x:0,y:0};stick.style.transform=''}
+joy.addEventListener('pointerup',joyEnd);joy.addEventListener('pointercancel',joyEnd);
+const look=document.getElementById('lookzone');let lookId=null,lastX=0,lastY=0;
+look.addEventListener('pointerdown',e=>{lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;look.setPointerCapture(lookId)});
+look.addEventListener('pointermove',e=>{if(e.pointerId!==lookId)return;let dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;yaw-=dx*.004;pitch=Math.max(-1.1,Math.min(1.1,pitch-dy*.0035))});
+look.addEventListener('pointerup',()=>lookId=null);look.addEventListener('pointercancel',()=>lookId=null);
+document.getElementById('run').addEventListener('pointerdown',()=>running=true);['pointerup','pointercancel','pointerleave'].forEach(ev=>document.getElementById('run').addEventListener(ev,()=>running=false));
+document.getElementById('use').onclick=()=>{if(near){found=true;document.getElementById('mission').innerHTML='ДЕЛО №001<br>УЛИКА ОБНАРУЖЕНА';document.getElementById('status').innerHTML='17:00 — ДО СУМЕРЕК<br>ПОИСК: 1/1'}else document.getElementById('hint').textContent='Здесь пока нечего осматривать'};
+})();
+</script>
+</body></html>
